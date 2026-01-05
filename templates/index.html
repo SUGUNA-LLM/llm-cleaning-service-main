@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PII Redaction Tool</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+        }
+
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 1.1em;
+        }
+
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 15px;
+            padding: 60px 20px;
+            text-align: center;
+            background: #f8f9ff;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            margin-bottom: 30px;
+        }
+
+        .upload-area:hover {
+            border-color: #764ba2;
+            background: #f0f2ff;
+        }
+
+        .upload-area.dragover {
+            border-color: #764ba2;
+            background: #e8ebff;
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            font-size: 4em;
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+
+        .upload-text {
+            font-size: 1.2em;
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .upload-hint {
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        .file-info {
+            margin-top: 20px;
+            padding: 15px;
+            background: #e8f5e9;
+            border-radius: 10px;
+            display: none;
+        }
+
+        .file-info.show {
+            display: block;
+        }
+
+        .file-name {
+            font-weight: bold;
+            color: #2e7d32;
+            margin-bottom: 5px;
+        }
+
+        .file-size {
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.1em;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: block;
+            margin: 20px auto;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+            opacity: 0.6;
+        }
+
+        .progress-container {
+            display: none;
+            margin: 20px 0;
+        }
+
+        .progress-container.show {
+            display: block;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 30px;
+            background: #e0e0e0;
+            border-radius: 15px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            width: 0%;
+            transition: width 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 0.9em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .result-container {
+            display: none;
+            margin-top: 30px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 15px;
+        }
+
+        .result-container.show {
+            display: block;
+        }
+
+        .result-title {
+            font-size: 1.5em;
+            color: #2e7d32;
+            margin-bottom: 15px;
+        }
+
+        .redaction-stats {
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .stat-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .stat-item:last-child {
+            border-bottom: none;
+        }
+
+        .download-buttons {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .download-btn {
+            background: #4caf50;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            font-size: 1em;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+            display: inline-block;
+        }
+
+        .download-btn:hover {
+            background: #45a049;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(76, 175, 80, 0.4);
+        }
+
+        .download-all-btn {
+            background: #ff9800;
+        }
+
+        .download-all-btn:hover {
+            background: #f57c00;
+        }
+
+        .error-message {
+            background: #ffebee;
+            color: #c62828;
+            padding: 15px 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+            display: none;
+            border-left: 4px solid #c62828;
+            box-shadow: 0 2px 8px rgba(198, 40, 40, 0.2);
+            font-weight: 500;
+            word-wrap: break-word;
+            max-width: 100%;
+        }
+
+        .error-message.show {
+            display: block;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .supported-formats {
+            margin-top: 30px;
+            padding: 20px;
+            background: #fff3e0;
+            border-radius: 10px;
+        }
+
+        .supported-formats h3 {
+            color: #e65100;
+            margin-bottom: 10px;
+        }
+
+        .format-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .format-badge {
+            background: #ff9800;
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.9em;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+                margin: 10px;
+            }
+
+            h1 {
+                font-size: 1.8em;
+            }
+
+            .upload-area {
+                padding: 40px 15px;
+            }
+
+            .upload-icon {
+                font-size: 3em;
+            }
+
+            .btn {
+                padding: 12px 30px;
+                font-size: 1em;
+                width: 100%;
+            }
+
+            .download-buttons {
+                flex-direction: column;
+            }
+
+            .download-btn {
+                width: 100%;
+                text-align: center;
+            }
+
+            .file-info {
+                padding: 12px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            h1 {
+                font-size: 1.5em;
+            }
+
+            .subtitle {
+                font-size: 0.95em;
+            }
+
+            .upload-text {
+                font-size: 1em;
+            }
+
+            .upload-hint {
+                font-size: 0.85em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔒 PII Redaction Tool</h1>
+        <p class="subtitle">Upload your document to automatically redact personal information</p>
+
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon">📄</div>
+            <div class="upload-text">Drag & Drop your file(s) here</div>
+            <div class="upload-hint">or click to browse (up to 500 files)</div>
+            <input type="file" id="fileInput" accept=".pdf,.txt,.docx,.doc,.csv,.xlsx" multiple>
+        </div>
+
+        <div class="file-info" id="fileInfo">
+            <div class="file-name" id="fileName"></div>
+            <div class="file-size" id="fileSize"></div>
+        </div>
+
+        <button class="btn" id="uploadBtn" disabled>Process File</button>
+
+        <div class="progress-container" id="progressContainer">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill">Processing...</div>
+            </div>
+        </div>
+
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="result-container" id="resultContainer">
+            <div class="result-title">✅ Processing Complete!</div>
+            <div class="redaction-stats" id="redactionStats"></div>
+            <div class="download-buttons" id="downloadButtons"></div>
+        </div>
+
+        <div class="supported-formats">
+            <h3>Supported File Formats</h3>
+            <div class="format-list">
+                <span class="format-badge">PDF</span>
+                <span class="format-badge">TXT</span>
+                <span class="format-badge">DOCX</span>
+                <span class="format-badge">DOC</span>
+                <span class="format-badge">CSV</span>
+                <span class="format-badge">XLSX</span>
+            </div>
+            <p style="margin-top: 15px; color: #666;">
+                The tool automatically detects and redacts: Names, PAN numbers, Addresses, Email addresses, 
+                Bank account numbers, Card numbers, IFSC codes, Phone numbers, and Aadhaar numbers.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const fileInfo = document.getElementById('fileInfo');
+        const fileName = document.getElementById('fileName');
+        const fileSize = document.getElementById('fileSize');
+        const progressContainer = document.getElementById('progressContainer');
+        const progressFill = document.getElementById('progressFill');
+        const resultContainer = document.getElementById('resultContainer');
+        const errorMessage = document.getElementById('errorMessage');
+        const redactionStats = document.getElementById('redactionStats');
+        const downloadButtons = document.getElementById('downloadButtons');
+
+        let selectedFiles = [];
+
+        // Click to upload
+        uploadArea.addEventListener('click', () => fileInput.click());
+
+        // File input change (support multiple files)
+        fileInput.addEventListener('change', (e) => {
+            handleFilesSelect(Array.from(e.target.files));
+        });
+
+        // Drag and drop (support multiple files)
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            handleFilesSelect(Array.from(e.dataTransfer.files));
+        });
+
+        function handleFilesSelect(files) {
+            if (!files || files.length === 0) return;
+
+            const allowedExtensions = ['.pdf', '.txt', '.docx', '.doc', '.csv', '.xlsx'];
+            const validFiles = [];
+            
+            // Validate all files
+            for (let file of files) {
+                const fileExt = '.' + file.name.split('.').pop().toLowerCase();
+                if (!allowedExtensions.includes(fileExt)) {
+                    showError(`File "${file.name}" format not supported. Please upload PDF, TXT, DOCX, DOC, CSV, or XLSX files.`);
+                    continue;
+                }
+                validFiles.push(file);
+            }
+
+            if (validFiles.length === 0) {
+                return;
+            }
+
+            // Limit to 500 files
+            if (validFiles.length > 500) {
+                showError('Maximum 500 files allowed per upload. Please select fewer files.');
+                return;
+            }
+
+            selectedFiles = validFiles;
+            
+            // Display file info
+            if (validFiles.length === 1) {
+                fileName.textContent = validFiles[0].name;
+                fileSize.textContent = formatFileSize(validFiles[0].size);
+            } else {
+                fileName.textContent = `${validFiles.length} files selected`;
+                const totalSize = validFiles.reduce((sum, file) => sum + file.size, 0);
+                fileSize.textContent = `Total size: ${formatFileSize(totalSize)}`;
+            }
+            
+            fileInfo.classList.add('show');
+            uploadBtn.disabled = false;
+            uploadBtn.textContent = validFiles.length === 1 ? 'Process File' : `Process ${validFiles.length} Files`;
+            resultContainer.classList.remove('show');
+            errorMessage.classList.remove('show');
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+        }
+
+        uploadBtn.addEventListener('click', async () => {
+            if (!selectedFiles || selectedFiles.length === 0) return;
+
+            const formData = new FormData();
+            
+            // Append files - use 'files[]' for bulk upload, 'file' for single file
+            if (selectedFiles.length === 1) {
+                formData.append('file', selectedFiles[0]);
+            } else {
+                // Bulk upload
+                for (let file of selectedFiles) {
+                    formData.append('files[]', file);
+                }
+            }
+
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Processing...';
+            progressContainer.classList.add('show');
+            progressFill.style.width = '10%';
+            progressFill.textContent = 'Uploading...';
+            errorMessage.classList.remove('show');
+            resultContainer.classList.remove('show');
+
+            try {
+                let response;
+                try {
+                    response = await fetch('/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+                } catch (networkError) {
+                    // Handle network errors (server down, CORS, etc.)
+                    throw new Error('Network error: Unable to connect to server. Please check if the server is running and try again.');
+                }
+
+                // Check if response is ok before parsing JSON
+                let data;
+                try {
+                    const text = await response.text();
+                    if (!text) {
+                        throw new Error('Empty response from server');
+                    }
+                    data = JSON.parse(text);
+                } catch (parseError) {
+                    throw new Error('Invalid response from server. Please try again.');
+                }
+
+                if (!response.ok) {
+                    throw new Error(data.error || `Upload failed: ${response.status} ${response.statusText}`);
+                }
+
+                // Update progress based on number of files processed
+                if (data.processed_count !== undefined) {
+                    // Bulk upload response
+                    const totalFiles = data.total_files || selectedFiles.length;
+                    const processedCount = data.processed_count || 0;
+                    const errorCount = data.error_count || 0;
+                    
+                    // Update progress to 100%
+                    progressFill.style.width = '100%';
+                    progressFill.textContent = `Complete! Processed ${processedCount} of ${totalFiles} files`;
+                    
+                    // Wait a moment then show results
+                    setTimeout(() => {
+                        // Show results on the same page for bulk uploads
+                        displayBulkResults(data, processedCount, errorCount, totalFiles);
+                        
+                        // Hide progress bar after showing results
+                        setTimeout(() => {
+                            progressContainer.classList.remove('show');
+                        }, 1000);
+                    }, 500);
+                    
+                    // Automatically download CSV file after successful processing
+                    if (data.success && processedCount > 0) {
+                        setTimeout(() => {
+                            try {
+                                const csvLink = document.createElement('a');
+                                csvLink.href = '/download-master-csv';
+                                csvLink.download = 'master_reports.csv';
+                                csvLink.style.display = 'none';
+                                document.body.appendChild(csvLink);
+                                csvLink.click();
+                                setTimeout(() => {
+                                    document.body.removeChild(csvLink);
+                                }, 100);
+                            } catch (e) {
+                                console.warn('Could not auto-download CSV:', e);
+                            }
+                        }, 800);
+                    }
+                    
+                    // Re-enable button after showing results
+                    setTimeout(() => {
+                        uploadBtn.disabled = false;
+                        uploadBtn.textContent = 'Process More Files';
+                        
+                        // Reset file selection for next upload
+                        selectedFiles = [];
+                        fileInput.value = '';
+                        fileInfo.classList.remove('show');
+                    }, 1500);
+                    
+                } else {
+                    // Single file response
+                    progressFill.style.width = '100%';
+                    progressFill.textContent = 'Complete!';
+                    
+                    // Automatically download CSV file after successful processing
+                    if (data.success) {
+                        setTimeout(() => {
+                            try {
+                                const csvLink = document.createElement('a');
+                                csvLink.href = '/download-master-csv';
+                                csvLink.download = 'master_reports.csv';
+                                csvLink.style.display = 'none';
+                                document.body.appendChild(csvLink);
+                                csvLink.click();
+                                setTimeout(() => {
+                                    document.body.removeChild(csvLink);
+                                }, 100);
+                        } catch (e) {
+                                console.warn('Could not auto-download CSV:', e);
+                            }
+                        }, 300);
+                    }
+                    
+                    // Redirect to result page for single file
+                    setTimeout(() => {
+                        try {
+                            sessionStorage.setItem('redactionResult', JSON.stringify(data));
+                            window.location.href = '/result';
+                        } catch (e) {
+                            if (e.name === 'QuotaExceededError') {
+                                showError('Data too large for browser storage. Please process fewer files at once or contact support.');
+                                progressContainer.classList.remove('show');
+                                uploadBtn.disabled = false;
+                            } else {
+                                throw e;
+                            }
+                        }
+                    }, 500);
+                }
+
+            } catch (error) {
+                console.error('Upload error:', error);
+                let errorMsg = error.message || 'An unexpected error occurred. Please try again.';
+                
+                // Improve error messages for better UX
+                if (errorMsg.includes('Network error') || errorMsg.includes('Failed to fetch')) {
+                    errorMsg = '⚠️ Connection Error: Unable to reach the server. Please check your internet connection and ensure the server is running.';
+                } else if (errorMsg.includes('Empty response')) {
+                    errorMsg = '⚠️ Server Error: The server did not respond. Please try again.';
+                } else if (errorMsg.includes('Invalid response')) {
+                    errorMsg = '⚠️ Server Error: Invalid response from server. Please try again.';
+                }
+                
+                showError(errorMsg);
+                progressContainer.classList.remove('show');
+                progressFill.style.width = '0%';
+                progressFill.textContent = 'Processing...';
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = selectedFiles.length === 1 ? 'Process File' : `Process ${selectedFiles.length} Files`;
+            }
+        });
+
+        function displayBulkResults(data, processedCount, errorCount, totalFiles) {
+            // Display bulk upload results
+            const totalRedactions = data.results ? data.results.reduce((sum, r) => sum + (r.redaction_count || 0), 0) : 0;
+            
+            redactionStats.innerHTML = `
+                <div class="stat-item">
+                    <span>Total Files Processed:</span>
+                    <strong style="color: #2e7d32;">${processedCount} of ${totalFiles}</strong>
+                </div>
+                <div class="stat-item">
+                    <span>Total Redactions:</span>
+                    <strong>${totalRedactions}</strong>
+                </div>
+                <div class="stat-item">
+                    <span>Errors:</span>
+                    <strong style="color: ${errorCount > 0 ? '#c62828' : '#2e7d32'};">${errorCount}</strong>
+                </div>
+                <div class="stat-item">
+                    <span>Status:</span>
+                    <strong style="color: #2e7d32;">${processedCount === totalFiles ? 'All Complete' : 'Partial Complete'}</strong>
+                </div>
+            `;
+
+            // Display download buttons
+            downloadButtons.innerHTML = '';
+            
+            // Always show CSV download for bulk uploads
+            const csvBtn = createDownloadButton('Download CSV', '/download-master-csv', 'download-btn');
+            csvBtn.download = 'master_reports.csv';
+            downloadButtons.appendChild(csvBtn);
+
+            // Show error details if any
+            if (errorCount > 0 && data.errors && data.errors.length > 0) {
+                let errorDetails = '<div style="margin-top: 15px; padding: 10px; background: #ffebee; border-radius: 5px; border-left: 3px solid #c62828;"><strong>Errors:</strong><ul style="margin: 10px 0; padding-left: 20px;">';
+                data.errors.forEach(err => {
+                    errorDetails += `<li style="margin: 5px 0;">${err.filename}: ${err.error}</li>`;
+                });
+                errorDetails += '</ul></div>';
+                redactionStats.innerHTML += errorDetails;
+            }
+
+            resultContainer.classList.add('show');
+        }
+
+        function displayResults(data) {
+            // Display stats
+            redactionStats.innerHTML = `
+                <div class="stat-item">
+                    <span>Redactions Made:</span>
+                    <strong>${data.redaction_count}</strong>
+                </div>
+                <div class="stat-item">
+                    <span>Status:</span>
+                    <strong style="color: #2e7d32;">Success</strong>
+                </div>
+            `;
+
+            // Display download buttons
+            downloadButtons.innerHTML = '';
+
+            if (data.output_files.pdf) {
+                const pdfBtn = createDownloadButton('Download PDF', `/download/${data.output_files.pdf}`, 'download-btn');
+                downloadButtons.appendChild(pdfBtn);
+            }
+
+            if (data.output_files.json) {
+                const jsonBtn = createDownloadButton('Download JSON', `/download/${data.output_files.json}`, 'download-btn');
+                downloadButtons.appendChild(jsonBtn);
+            }
+
+            if (data.output_files.csv) {
+                const csvBtn = createDownloadButton('Download CSV', `/download/${data.output_files.csv}`, 'download-btn');
+                downloadButtons.appendChild(csvBtn);
+            }
+
+            // Download all button
+            if (data.output_files.pdf || data.output_files.json || data.output_files.csv) {
+                const baseName = data.base_name || 'file';
+                const timestamp = data.timestamp || '';
+                const allBtn = createDownloadButton('Download All (ZIP)', `/download-all/${baseName}/${timestamp}`, 'download-btn download-all-btn');
+                downloadButtons.appendChild(allBtn);
+            }
+
+            resultContainer.classList.add('show');
+        }
+
+        function createDownloadButton(text, url, className) {
+            const btn = document.createElement('a');
+            btn.href = url;
+            btn.className = className;
+            btn.textContent = text;
+            btn.download = true;
+            return btn;
+        }
+
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorMessage.classList.add('show');
+            
+            // Scroll to error message if it's not visible
+            errorMessage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            
+            // Auto-hide error after 10 seconds (optional)
+            setTimeout(() => {
+                if (errorMessage.classList.contains('show')) {
+                    errorMessage.classList.remove('show');
+                }
+            }, 10000);
+        }
+    </script>
+</body>
+</html>

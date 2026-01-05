@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Processing Results - PII Redaction Tool</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+
+        .success-icon {
+            font-size: 4em;
+            margin-bottom: 10px;
+        }
+
+        h1 {
+            color: #2e7d32;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+
+        .subtitle {
+            color: #666;
+            font-size: 1.1em;
+        }
+
+        .back-button {
+            display: inline-block;
+            margin-bottom: 20px;
+            padding: 10px 20px;
+            background: #667eea;
+            color: white;
+            text-decoration: none;
+            border-radius: 25px;
+            transition: all 0.3s ease;
+        }
+
+        .back-button:hover {
+            background: #764ba2;
+            transform: translateY(-2px);
+        }
+
+        .stats-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .stat-value {
+            font-size: 2.5em;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .stat-label {
+            font-size: 1em;
+            opacity: 0.9;
+        }
+
+        .section {
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            font-size: 1.5em;
+            color: #333;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #667eea;
+        }
+
+        .download-buttons {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-top: 20px;
+        }
+
+        .download-btn {
+            background: #4caf50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 1.1em;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 10px rgba(76, 175, 80, 0.3);
+        }
+
+        .download-btn:hover {
+            background: #45a049;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 15px rgba(76, 175, 80, 0.4);
+        }
+
+        .download-all-btn {
+            background: #ff9800;
+            box-shadow: 0 4px 10px rgba(255, 152, 0, 0.3);
+        }
+
+        .download-all-btn:hover {
+            background: #f57c00;
+            box-shadow: 0 6px 15px rgba(255, 152, 0, 0.4);
+        }
+
+        .redaction-log {
+            background: #f5f5f5;
+            border-radius: 10px;
+            padding: 20px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .log-item {
+            background: white;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .log-type {
+            font-weight: bold;
+            color: #667eea;
+            min-width: 120px;
+        }
+
+        .log-value {
+            color: #333;
+            flex: 1;
+            margin: 0 15px;
+            word-break: break-word;
+        }
+
+        .log-position {
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        .preview-section {
+            background: #f9f9f9;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+
+        .preview-content {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            line-height: 1.6;
+            border: 1px solid #e0e0e0;
+        }
+
+        .no-redactions {
+            text-align: center;
+            padding: 40px 20px;
+            background: #fff3e0;
+            border-radius: 15px;
+            border-left: 4px solid #ff9800;
+        }
+
+        .no-redactions h2 {
+            color: #e65100;
+            margin-bottom: 15px;
+        }
+
+        .no-redactions p {
+            color: #666;
+            margin-bottom: 10px;
+            line-height: 1.6;
+        }
+
+        .error-display {
+            background: #ffebee;
+            color: #c62828;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            border-left: 4px solid #c62828;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+                margin: 10px;
+            }
+
+            h1 {
+                font-size: 1.8em;
+            }
+
+            .stats-container {
+                grid-template-columns: 1fr;
+            }
+
+            .back-button {
+                width: 100%;
+                text-align: center;
+                display: block;
+            }
+        }
+
+        @media (max-width: 480px) {
+            h1 {
+                font-size: 1.5em;
+            }
+
+            .stat-value {
+                font-size: 2em;
+            }
+        }
+
+
+        .info-box {
+            background: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+
+        .info-box p {
+            color: #1976d2;
+            margin: 5px 0;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 2em;
+            }
+
+            .stats-container {
+                grid-template-columns: 1fr;
+            }
+
+            .download-buttons {
+                flex-direction: column;
+            }
+
+            .download-btn {
+                width: 100%;
+                justify-content: center;
+            }
+
+            .log-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .log-value {
+                margin: 10px 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <a href="/" class="back-button">← Back to Upload</a>
+
+        <div class="header">
+            <div class="success-icon">✅</div>
+            <h1>Processing Complete!</h1>
+            <p class="subtitle">Your file has been successfully processed and redacted</p>
+        </div>
+
+        <div class="stats-container">
+            <div class="stat-card">
+                <div class="stat-value" id="redactionCount">0</div>
+                <div class="stat-label">Redactions Made</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="fileStatus">Success</div>
+                <div class="stat-label">Status</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="outputFilesCount">0</div>
+                <div class="stat-label">Output Files</div>
+            </div>
+        </div>
+
+        <div class="info-box">
+            <p><strong>Original File:</strong> <span id="originalFileName"></span></p>
+            <p><strong>Processed At:</strong> <span id="processedAt"></span></p>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">📥 Download Redacted Files</h2>
+            <div class="download-buttons" id="downloadButtons">
+                <!-- Download buttons will be inserted here -->
+            </div>
+        </div>
+
+        <div class="section" id="redactionLogSection">
+            <h2 class="section-title">📋 Redaction Log</h2>
+            <div class="redaction-log" id="redactionLog">
+                <!-- Redaction log will be inserted here -->
+            </div>
+        </div>
+
+        <div class="section" id="previewSection">
+            <h2 class="section-title">👁️ Preview</h2>
+            <div class="preview-section">
+                <div class="preview-content" id="previewContent">
+                    <!-- Preview content will be inserted here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Get data from sessionStorage only (no URL parameters to avoid 414 error)
+        let data = null;
+        
+        try {
+            const storedData = sessionStorage.getItem('redactionResult');
+            if (storedData) {
+                try {
+                    data = JSON.parse(storedData);
+                    // Validate data structure
+                    if (!data || typeof data !== 'object') {
+                        throw new Error('Invalid data structure');
+                    }
+                } catch (e) {
+                    console.error('Error parsing stored data:', e);
+                    // Clear corrupted data
+                    sessionStorage.removeItem('redactionResult');
+                    data = null;
+                }
+            }
+        } catch (e) {
+            console.error('Error accessing sessionStorage:', e);
+        }
+
+        if (!data) {
+            const container = document.querySelector('.container');
+            if (container) {
+                container.innerHTML = `
+                    <a href="/" class="back-button">← Back to Upload</a>
+                    <div class="no-redactions">
+                        <h2>No Results Found</h2>
+                        <p>Please go back and upload a file to process.</p>
+                        <a href="/" class="back-button" style="margin-top: 20px;">← Back to Upload</a>
+                    </div>
+                `;
+            }
+        } else {
+            try {
+                displayResults(data);
+            } catch (e) {
+                console.error('Error displaying results:', e);
+                const container = document.querySelector('.container');
+                if (container) {
+                    container.innerHTML = `
+                        <a href="/" class="back-button">← Back to Upload</a>
+                        <div class="no-redactions">
+                            <h2>Error Displaying Results</h2>
+                            <p>An error occurred while displaying the results. Please try again.</p>
+                            <p style="color: #c62828; margin-top: 10px;">Error: ${e.message}</p>
+                            <a href="/" class="back-button" style="margin-top: 20px;">← Back to Upload</a>
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        function displayResults(data) {
+            // Handle bulk upload results differently
+            if (data.is_bulk_upload) {
+                displayBulkResults(data);
+                return;
+            }
+            
+            // Display stats for single file with null checks
+            const redactionCountEl = document.getElementById('redactionCount');
+            const fileStatusEl = document.getElementById('fileStatus');
+            const outputFilesCountEl = document.getElementById('outputFilesCount');
+            const originalFileNameEl = document.getElementById('originalFileName');
+            const processedAtEl = document.getElementById('processedAt');
+            
+            if (redactionCountEl) redactionCountEl.textContent = data.redaction_count || 0;
+            if (fileStatusEl) fileStatusEl.textContent = 'Success';
+            if (outputFilesCountEl) outputFilesCountEl.textContent = Object.keys(data.output_files || {}).length;
+            if (originalFileNameEl) originalFileNameEl.textContent = data.original_filename || 'Unknown';
+            if (processedAtEl) processedAtEl.textContent = new Date().toLocaleString();
+
+            // Display download buttons with null checks
+            const downloadButtons = document.getElementById('downloadButtons');
+            if (downloadButtons) {
+                downloadButtons.innerHTML = '';
+
+                if (data.output_files) {
+                    if (data.output_files.pdf) {
+                        const pdfBtn = createDownloadButton('📄 Download PDF', `/download/${data.output_files.pdf}`, 'download-btn');
+                        downloadButtons.appendChild(pdfBtn);
+                    }
+
+                    if (data.output_files.json) {
+                        const jsonBtn = createDownloadButton('📊 Download JSON', `/download/${data.output_files.json}`, 'download-btn');
+                        downloadButtons.appendChild(jsonBtn);
+                    }
+
+                    if (data.output_files.csv) {
+                        const csvBtn = createDownloadButton('📈 Download CSV', `/download/${data.output_files.csv}`, 'download-btn');
+                        downloadButtons.appendChild(csvBtn);
+                    }
+
+                    // Download all button
+                    if (data.output_files.pdf || data.output_files.json || data.output_files.csv) {
+                        const baseName = data.base_name || 'file';
+                        const timestamp = data.timestamp || '';
+                        const allBtn = createDownloadButton('📦 Download All (ZIP)', `/download-all/${baseName}/${timestamp}`, 'download-btn download-all-btn');
+                        downloadButtons.appendChild(allBtn);
+                    }
+                }
+            }
+
+            // Display redaction log with null checks
+            const logContainer = document.getElementById('redactionLog');
+            const redactionLogSection = document.getElementById('redactionLogSection');
+            
+            if (data.redaction_log && data.redaction_log.length > 0) {
+                if (logContainer) {
+                    logContainer.innerHTML = '';
+
+                    data.redaction_log.forEach((log, index) => {
+                        const logItem = document.createElement('div');
+                        logItem.className = 'log-item';
+                        const logType = log.type || 'Unknown';
+                        const logValue = (log.value || 'N/A').toString().substring(0, 200); // Limit display length
+                        const logPosition = log.position || 'N/A';
+                        logItem.innerHTML = `
+                            <div class="log-type">${logType}</div>
+                            <div class="log-value">${logValue}</div>
+                            <div class="log-position">Position: ${logPosition}</div>
+                        `;
+                        logContainer.appendChild(logItem);
+                    });
+                }
+            } else {
+                if (redactionLogSection) {
+                    redactionLogSection.innerHTML = `
+                        <h2 class="section-title">📋 Redaction Log</h2>
+                        <div class="no-redactions">
+                            <p>No personal information was detected in this file.</p>
+                        </div>
+                    `;
+                }
+            }
+
+            // Display preview with null checks
+            const previewContent = document.getElementById('previewContent');
+            const previewSection = document.getElementById('previewSection');
+            
+            if (data.redacted_content) {
+                if (previewContent) {
+                    const truncated = data.redacted_content.length > 2000 
+                        ? data.redacted_content.substring(0, 2000) + '...\n\n[Content truncated. Download full file to see complete redacted content.]'
+                        : data.redacted_content;
+                    previewContent.textContent = truncated || 'No content available.';
+                }
+            } else {
+                if (previewSection) {
+                    previewSection.style.display = 'none';
+                }
+            }
+        }
+
+        function displayBulkResults(data) {
+            // Display bulk upload summary with null checks
+            const redactionCountEl = document.getElementById('redactionCount');
+            const fileStatusEl = document.getElementById('fileStatus');
+            const outputFilesCountEl = document.getElementById('outputFilesCount');
+            const originalFileNameEl = document.getElementById('originalFileName');
+            const processedAtEl = document.getElementById('processedAt');
+            
+            if (redactionCountEl) redactionCountEl.textContent = data.processed_count || 0;
+            if (fileStatusEl) fileStatusEl.textContent = `${data.processed_count || 0} Success, ${data.error_count || 0} Errors`;
+            if (outputFilesCountEl) outputFilesCountEl.textContent = data.processed_count || 0;
+            if (originalFileNameEl) originalFileNameEl.textContent = `${data.processed_count || 0} files processed`;
+            if (processedAtEl) processedAtEl.textContent = new Date().toLocaleString();
+            
+            // Display bulk results list
+            const downloadButtons = document.getElementById('downloadButtons');
+            if (!downloadButtons) {
+                console.error('downloadButtons element not found');
+                return;
+            }
+            
+            downloadButtons.innerHTML = '';
+            
+            if (data.results && data.results.length > 0) {
+                const resultsList = document.createElement('div');
+                resultsList.style.marginTop = '20px';
+                resultsList.innerHTML = '<h3 style="margin-bottom: 15px;">Processed Files:</h3>';
+                
+                data.results.forEach((result, index) => {
+                    const fileDiv = document.createElement('div');
+                    fileDiv.style.padding = '10px';
+                    fileDiv.style.marginBottom = '10px';
+                    fileDiv.style.background = '#f5f5f5';
+                    fileDiv.style.borderRadius = '5px';
+                    
+                    const outputFiles = result.output_files || {};
+                    const redactionCount = result.redaction_count || 0;
+                    const filename = result.filename || 'Unknown';
+                    
+                    fileDiv.innerHTML = `
+                        <strong>${filename}</strong> - ${redactionCount} redactions
+                        <div style="margin-top: 5px;">
+                            ${outputFiles.pdf ? `<a href="/download/${outputFiles.pdf}" class="download-btn" style="margin-right: 5px; padding: 5px 10px; font-size: 0.9em;">PDF</a>` : ''}
+                            ${outputFiles.json ? `<a href="/download/${outputFiles.json}" class="download-btn" style="margin-right: 5px; padding: 5px 10px; font-size: 0.9em;">JSON</a>` : ''}
+                            ${outputFiles.csv ? `<a href="/download/${outputFiles.csv}" class="download-btn" style="margin-right: 5px; padding: 5px 10px; font-size: 0.9em;">CSV</a>` : ''}
+                        </div>
+                    `;
+                    resultsList.appendChild(fileDiv);
+                });
+                
+                downloadButtons.appendChild(resultsList);
+            }
+            
+            // Display errors if any
+            if (data.errors && data.errors.length > 0) {
+                const errorSection = document.createElement('div');
+                errorSection.style.marginTop = '20px';
+                errorSection.style.padding = '15px';
+                errorSection.style.background = '#ffebee';
+                errorSection.style.borderRadius = '10px';
+                errorSection.innerHTML = '<h3 style="color: #c62828; margin-bottom: 10px;">Errors:</h3>';
+                
+                data.errors.forEach(error => {
+                    const errorDiv = document.createElement('div');
+                    errorDiv.style.marginBottom = '5px';
+                    errorDiv.style.color = '#c62828';
+                    const filename = error.filename || 'Unknown';
+                    const errorMsg = error.error || 'Unknown error';
+                    errorDiv.textContent = `${filename}: ${errorMsg}`;
+                    errorSection.appendChild(errorDiv);
+                });
+                
+                downloadButtons.appendChild(errorSection);
+            }
+            
+            // Hide sections not applicable for bulk uploads (with null checks)
+            const redactionLogSection = document.getElementById('redactionLogSection');
+            const previewSection = document.getElementById('previewSection');
+            if (redactionLogSection) redactionLogSection.style.display = 'none';
+            if (previewSection) previewSection.style.display = 'none';
+        }
+        
+        function createDownloadButton(text, url, className) {
+            const btn = document.createElement('a');
+            btn.href = url;
+            btn.className = className;
+            btn.textContent = text;
+            btn.download = true;
+            return btn;
+        }
+    </script>
+</body>
+</html>
