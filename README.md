@@ -31,10 +31,14 @@ Ensure your AWS credentials have permissions to:
 
 ## API Endpoints
 
+**Note:** All endpoints are available under both `/api/cleaning/*` (service-specific prefix) and legacy paths for backward compatibility.
+
 ### Health Check
 
 ```bash
 curl http://localhost:5000/health
+# or
+curl http://localhost:5000/api/cleaning/health
 ```
 
 Expected response:
@@ -47,6 +51,8 @@ Expected response:
 
 ```bash
 curl http://localhost:5000/api/info
+# or
+curl http://localhost:5000/api/cleaning/info
 ```
 
 Expected response:
@@ -65,6 +71,16 @@ Triggers processing of PDF files from an S3 bucket. Processing runs asynchronous
 
 ```bash
 curl -X POST http://localhost:5000/api/process \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input_bucket": "llm-project-dev",
+    "input_prefix": "raw/",
+    "output_bucket": "llm-project-dev",
+    "output_prefix": "csv/",
+    "master_csv": "taxData_reports.csv"
+  }'
+# or
+curl -X POST http://localhost:5000/api/cleaning/process \
   -H "Content-Type: application/json" \
   -d '{
     "input_bucket": "llm-project-dev",
@@ -99,6 +115,14 @@ curl -X POST http://localhost:5000/api/process \
 }
 ```
 
+**Error Response (409 Conflict)** - If processing is already in progress:
+
+```json
+{
+  "error": "Processing is already in progress"
+}
+```
+
 **Minimal Request** (uses all defaults):
 
 ```bash
@@ -113,6 +137,8 @@ Check the status of the current or last processing job.
 
 ```bash
 curl http://localhost:5000/api/status
+# or
+curl http://localhost:5000/api/cleaning/status
 ```
 
 **Response**:
@@ -127,6 +153,16 @@ curl http://localhost:5000/api/status
     "failed": 1,
     "total": 13
   }
+}
+```
+
+**Response when processing is in progress**:
+
+```json
+{
+  "is_processing": true,
+  "last_run": null,
+  "stats": null
 }
 ```
 
@@ -151,3 +187,12 @@ The generated CSV contains the following columns:
 - `original_filename`: Original PDF filename
 - `file_hash`: SHA256 hash of the file (for duplicate detection)
 - `processed_at`: ISO timestamp of processing
+
+## Endpoint Summary
+
+All endpoints are available under both `/api/cleaning/*` (service-specific prefix) and legacy paths.
+
+- `GET /health` or `GET /api/cleaning/health` - Health check
+- `GET /api/info` or `GET /api/cleaning/info` - Get service information
+- `POST /api/process` or `POST /api/cleaning/process` - Process PDFs from S3
+- `GET /api/status` or `GET /api/cleaning/status` - Get processing status
