@@ -13,10 +13,11 @@ import threading
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, NoCredentialsError, EndpointConnectionError
 
 from file_parser import FileParser
 from pii_redactor import PIIRedactor
@@ -36,13 +37,16 @@ app.add_middleware(
 
 # ===================== GLOBAL STATE =====================
 processing_status = {
+    "server_connected": False,
     "is_processing": False,
+    "current_state": "idle",  # idle | starting_s3_job | running | completed | failed
     "last_run": None,
-    "stats": None
+    "stats": None,
+    "error": None
 }
 
 # ===================== CONFIG =====================
-DEFAULT_RAW_BUCKET = os.getenv("DEFAULT_RAW_BUCKET", "llm-project-dev")
+DEFAULT_RAW_BUCKET = os.getenv("DEFAULT_RAW_BUCKET", "llm-project-devkk")
 DEFAULT_RAW_PREFIX = os.getenv("DEFAULT_RAW_PREFIX", "raw/")
 
 DEFAULT_PROCESSED_PREFIX = os.getenv("DEFAULT_PROCESSED_PREFIX", "processed/")
@@ -158,16 +162,16 @@ def process_s3_files(
 ):
     global processing_status
     processing_status["is_processing"] = True
+    processing_status["current_state"] = "running"
 
     try:
         s3_client = boto3.client("s3")
 
         log("═" * 60)
-        log("STARTING S3 INGESTION JOB")
+        log("STARTING S3 JOB")
         log(f"Input Bucket: {raw_bucket}/{raw_prefix}")
         log(f"Output Bucket: {output_bucket}/{csv_prefix}")
         log("═" * 60)
-
         download_csv_if_exists(s3_client, output_bucket, csv_prefix, master_csv)
         existing_hashes = load_existing_hashes(master_csv)
 
@@ -235,6 +239,15 @@ def process_s3_files(
         }
         processing_status["last_run"] = datetime.now(timezone.utc).isoformat()
 
+    except Exception as e:
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = str(e)
+        log(f"S3 JOB FAILED: {str(e)}")
+        raise
+    else:
+        # finished without uncaught exception
+        processing_status["current_state"] = "completed"
+        processing_status["error"] = None
     finally:
         processing_status["is_processing"] = False
 
@@ -270,10 +283,58 @@ def process(req: ProcessRequest):
     if processing_status["is_processing"]:
         return {"error": "Processing already in progress"}
 
+    # Preflight validation: check AWS credentials (STS) and input bucket (HeadBucket)
+    input_bucket = req.input_bucket or DEFAULT_RAW_BUCKET
+
+    # Validate AWS credentials
+    try:
+        sts = boto3.client("sts")
+        sts.get_caller_identity()
+    except (NoCredentialsError, ClientError, EndpointConnectionError) as e:
+        err = "AWS credentials invalid or missing: " + str(e)
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = err
+        return JSONResponse(status_code=404, content={"error": err})
+    except Exception as e:
+        err = "AWS credentials validation failed: " + str(e)
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = err
+        return JSONResponse(status_code=404, content={"error": err})
+
+    # Validate input S3 bucket accessibility
+    try:
+        s3 = boto3.client("s3")
+        s3.head_bucket(Bucket=input_bucket)
+    except ClientError as e:
+        code = None
+        try:
+            code = int(e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0))
+        except Exception:
+            code = None
+
+        if code == 403:
+            err = f"S3 bucket '{input_bucket}' exists but access is denied"
+        elif code == 404:
+            err = f"S3 bucket '{input_bucket}' does not exist"
+        else:
+            err = f"Unable to access S3 bucket '{input_bucket}': {str(e)}"
+
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = err
+        return JSONResponse(status_code=404, content={"error": err})
+    except Exception as e:
+        err = f"S3 bucket validation failed: {str(e)}"
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = err
+        return JSONResponse(status_code=404, content={"error": err})
+
+    # All preflight checks passed — start the background job
+    processing_status["current_state"] = "starting_s3_job"
+    processing_status["error"] = None
     thread = threading.Thread(
         target=process_s3_files,
         args=(
-            req.input_bucket or DEFAULT_RAW_BUCKET,
+            input_bucket,
             req.input_prefix or DEFAULT_RAW_PREFIX,
             req.processed_prefix or DEFAULT_PROCESSED_PREFIX,
             req.duplicates_prefix or DEFAULT_DUPLICATES_PREFIX,
@@ -286,12 +347,87 @@ def process(req: ProcessRequest):
     thread.daemon = True
     thread.start()
 
-    return {
-        "status": "started",
-        "message": "Processing started in background"
-    }
+    return {"status": "started"}
 
 @app.get("/api/status")
 @app.get("/api/cleaning/status")
 def status():
-    return processing_status
+    # AWS connectivity and S3 bucket validation
+    aws_connected = False
+    aws_error = None
+    bucket_name = DEFAULT_RAW_BUCKET
+    s3_status = {
+        "bucket_name": bucket_name,
+        "bucket_exists": False,
+        "bucket_accessible": False,
+    }
+
+    # 1) Check AWS credentials by calling STS GetCallerIdentity (non-destructive)
+    try:
+        sts = boto3.client("sts")
+        sts.get_caller_identity()
+        aws_connected = True
+    except (NoCredentialsError, ClientError, EndpointConnectionError) as e:
+        aws_error = str(e)
+        aws_connected = False
+    except Exception as e:
+        aws_error = str(e)
+        aws_connected = False
+
+    # 2) If AWS creds are valid, do lightweight HeadBucket to validate configured input bucket
+    if aws_connected:
+        try:
+            s3 = boto3.client("s3")
+            # HeadBucket is lightweight and non-destructive
+            s3.head_bucket(Bucket=bucket_name)
+            s3_status["bucket_exists"] = True
+            s3_status["bucket_accessible"] = True
+        except ClientError as e:
+            code = None
+            try:
+                code = int(e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0))
+            except Exception:
+                code = None
+
+            # 403 means bucket exists but access denied; 404 means not found
+            if code == 403:
+                s3_status["bucket_exists"] = True
+                s3_status["bucket_accessible"] = False
+            elif code == 404:
+                s3_status["bucket_exists"] = False
+                s3_status["bucket_accessible"] = False
+            else:
+                s3_status["bucket_exists"] = False
+                s3_status["bucket_accessible"] = False
+            aws_error = str(e)
+        except Exception as e:
+            s3_status["bucket_exists"] = False
+            s3_status["bucket_accessible"] = False
+            aws_error = str(e)
+
+    # Preserve existing fields exactly as before
+    resp = {
+        "aws_connected": bool(aws_connected),
+        "s3_status": s3_status,
+        "is_processing": processing_status.get("is_processing", False),
+        "last_run": processing_status.get("last_run", None),
+        "stats": processing_status.get("stats", None),
+        "error": processing_status.get("error", None) if aws_connected and s3_status["bucket_accessible"] else (aws_error or "Unable to access S3 bucket or invalid AWS credentials")
+    }
+
+    # If processing reported an error (e.g., background job failed), prefer that and return 404
+    proc_err = processing_status.get("error")
+    if proc_err:
+        resp["error"] = proc_err
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = resp["error"]
+        return JSONResponse(status_code=404, content=resp)
+
+    # If AWS not connected or bucket missing/inaccessible, return 404 with error details
+    if not aws_connected or not s3_status["bucket_exists"] or not s3_status["bucket_accessible"]:
+        # mark overall state as failed when AWS unreachable or bucket bad
+        processing_status["current_state"] = "failed"
+        processing_status["error"] = resp["error"]
+        return JSONResponse(status_code=404, content=resp)
+
+    return resp
