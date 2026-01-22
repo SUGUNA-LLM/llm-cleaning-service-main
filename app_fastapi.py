@@ -5,6 +5,7 @@ LLM Cleaning Service - FastAPI Web Service
 
 import os
 from dotenv import load_dotenv
+from fastapi import Body
 
 # 🔴 MUST BE FIRST
 load_dotenv(dotenv_path=".env", override=True)
@@ -33,7 +34,6 @@ from db_status import (
     mark_failed,
     fetch_cleaning_jobs,
 )
-
 
 
 # ===================== APP SETUP =====================
@@ -72,6 +72,7 @@ DEFAULT_MASTER_CSV = os.getenv("DEFAULT_MASTER_CSV", "taxData_reports.csv")
 LOCAL_OUTPUT_DIR = "output"
 os.makedirs(LOCAL_OUTPUT_DIR, exist_ok=True)
 
+
 # ===================== HELPERS =====================
 def sha256_of_file(path):
     h = hashlib.sha256()
@@ -80,8 +81,10 @@ def sha256_of_file(path):
             h.update(chunk)
     return h.hexdigest()
 
+
 def get_local_csv_path(master_csv):
     return os.path.join(LOCAL_OUTPUT_DIR, master_csv)
+
 
 def load_existing_hashes(master_csv):
     hashes = set()
@@ -94,22 +97,26 @@ def load_existing_hashes(master_csv):
                     hashes.add(row["file_hash"])
     return hashes
 
+
 def append_to_csv(master_csv, row):
     path = get_local_csv_path(master_csv)
     exists = os.path.exists(path)
     with open(path, "a", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         if not exists:
-            writer.writerow([
-                "notice_type",
-                "assessment_year",
-                "section",
-                "remaining",
-                "original_filename",
-                "file_hash",
-                "processed_at",
-            ])
+            writer.writerow(
+                [
+                    "notice_type",
+                    "assessment_year",
+                    "section",
+                    "remaining",
+                    "original_filename",
+                    "file_hash",
+                    "processed_at",
+                ]
+            )
         writer.writerow(row)
+
 
 def extract_structured_data(text):
     ay = ""
@@ -122,11 +129,23 @@ def extract_structured_data(text):
         sec = sec_match.group(1)
     return "Notice", ay, sec
 
+
 # ===================== CORE PROCESS =====================
 def log(msg):
     print(msg, flush=True)
 
-def process_s3_files():
+
+def process_s3_files(
+    raw_bucket=DEFAULT_RAW_BUCKET,
+    raw_prefix=DEFAULT_RAW_PREFIX,
+    processed_prefix=DEFAULT_PROCESSED_PREFIX,
+    duplicates_prefix=DEFAULT_DUPLICATES_PREFIX,
+    failed_prefix=DEFAULT_FAILED_PREFIX,
+    output_bucket=DEFAULT_OUTPUT_BUCKET,
+    csv_prefix=DEFAULT_CSV_PREFIX,
+    master_csv=DEFAULT_MASTER_CSV,
+):
+
     global processing_status
 
     processing_status["is_processing"] = True
@@ -141,35 +160,40 @@ def process_s3_files():
         s3 = boto3.client("s3")
 
         response = s3.list_objects_v2(
-            Bucket=DEFAULT_RAW_BUCKET,
-            Prefix=DEFAULT_RAW_PREFIX
+            # Bucket=DEFAULT_RAW_BUCKET,
+            # Prefix=DEFAULT_RAW_PREFIX
+            Bucket=raw_bucket,
+            Prefix=raw_prefix,
         )
 
         objects = [
-            o for o in response.get("Contents", [])
-            if o["Key"].lower().endswith(".pdf")
+            o for o in response.get("Contents", []) if o["Key"].lower().endswith(".pdf")
         ]
 
         total = len(objects)
-        existing_hashes = load_existing_hashes(DEFAULT_MASTER_CSV)
-        log(f"📄 Total PDFs found in raw/: {total}")
+        # existing_hashes = load_existing_hashes(DEFAULT_MASTER_CSV)
+        existing_hashes = load_existing_hashes(master_csv)
 
+        log(f"📄 Total PDFs found in raw/: {total}")
 
         for obj in objects:
             key = obj["Key"]
             log(f"➡️ Processing file: {os.path.basename(key)}")
 
-
             try:
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-                    s3.download_fileobj(DEFAULT_RAW_BUCKET, key, tmp)
+                    # s3.download_fileobj(DEFAULT_RAW_BUCKET, key, tmp)
+                    s3.download_fileobj(raw_bucket, key, tmp)
+
                     local_pdf = tmp.name
 
                 file_hash = sha256_of_file(local_pdf)
 
                 if file_hash in existing_hashes:
                     duplicates += 1
-                    dest = DEFAULT_DUPLICATES_PREFIX
+
+                    dest = duplicates_prefix
+
                     log(f"⚠️ DUPLICATE detected: {os.path.basename(key)}")
 
                 else:
@@ -177,32 +201,39 @@ def process_s3_files():
                     redacted, _ = PIIRedactor().redact_pii(content)
                     notice, ay, section = extract_structured_data(redacted)
 
-                    append_to_csv(DEFAULT_MASTER_CSV, [
-                        notice,
-                        ay,
-                        section,
-                        redacted[:30000],
-                        os.path.basename(key),
-                        file_hash,
-                        datetime.now(timezone.utc).isoformat(),
-                    ])
+                    append_to_csv(
+                        master_csv,
+                        [
+                            notice,
+                            ay,
+                            section,
+                            redacted[:30000],
+                            os.path.basename(key),
+                            file_hash,
+                            datetime.now(timezone.utc).isoformat(),
+                        ],
+                    )
 
                     processed += 1
                     log(f"✅ PROCESSED successfully: {os.path.basename(key)}")
 
                     existing_hashes.add(file_hash)
-                    dest = DEFAULT_PROCESSED_PREFIX
+
+                    dest = processed_prefix
 
                 s3.copy_object(
-                    Bucket=DEFAULT_RAW_BUCKET,
-                    CopySource={"Bucket": DEFAULT_RAW_BUCKET, "Key": key},
+                    Bucket=raw_bucket,
+                    CopySource={"Bucket": raw_bucket, "Key": key},
                     Key=f"{dest}{os.path.basename(key)}",
                 )
-                s3.delete_object(Bucket=DEFAULT_RAW_BUCKET, Key=key)
+
+                # s3.delete_object(Bucket=DEFAULT_RAW_BUCKET, Key=key)
+                s3.delete_object(Bucket=raw_bucket, Key=key)
+
                 os.unlink(local_pdf)
 
             # except Exception:
-                # failed += 1
+            # failed += 1
             except Exception as e:
                 failed += 1
                 log(f"❌ FAILED processing: {os.path.basename(key)} | error={e}")
@@ -230,29 +261,36 @@ def process_s3_files():
     except Exception as e:
         processing_status["current_state"] = "failed"
         processing_status["error"] = str(e)
-        log(f"S3 JOB FAILED: {str(e)}")
-        raise
-    else:
-        # finished without uncaught exception
-        processing_status["current_state"] = "completed"
-        processing_status["error"] = None
-    # except Exception as e:
-    #     mark_failed(job_id, str(e))
-    #     raise
-    except Exception as e:
         log(f"🔥 JOB FAILED | job_id={job_id} | error={e}")
         mark_failed(job_id, str(e))
         raise
+    else:
+        processing_status["current_state"] = "completed"
+        processing_status["error"] = None
 
     finally:
         processing_status["is_processing"] = False
 
+
 # ===================== API =====================
 class ProcessRequest(BaseModel):
-    pass
+    input_bucket: Optional[str] = None
+    input_prefix: Optional[str] = None
+    output_bucket: Optional[str] = None
+    output_prefix: Optional[str] = None
+    master_csv: Optional[str] = None
+    processed_prefix: Optional[str] = None
+    duplicates_prefix: Optional[str] = None
+    failed_prefix: Optional[str] = None
+
 
 @app.post("/api/cleaning/process")
-def process(_: ProcessRequest):
+
+
+# def process(req: ProcessRequest = Body(default={})):
+def process(req: ProcessRequest = Body(default_factory=ProcessRequest)):
+
+    # def process(req: ProcessRequest):
     if processing_status["is_processing"]:
         return {"error": "Processing already in progress"}
 
@@ -315,12 +353,13 @@ def process(_: ProcessRequest):
             req.output_bucket or DEFAULT_OUTPUT_BUCKET,
             req.output_prefix or DEFAULT_CSV_PREFIX,
             req.master_csv or DEFAULT_MASTER_CSV,
-        )
+        ),
     )
     thread.daemon = True
     thread.start()
 
     return {"status": "started"}
+
 
 @app.get("/api/cleaning/status")
 def status():
@@ -357,7 +396,9 @@ def status():
         except ClientError as e:
             code = None
             try:
-                code = int(e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0))
+                code = int(
+                    e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+                )
             except Exception:
                 code = None
 
@@ -384,7 +425,11 @@ def status():
         "is_processing": processing_status.get("is_processing", False),
         "last_run": processing_status.get("last_run", None),
         "stats": processing_status.get("stats", None),
-        "error": processing_status.get("error", None) if aws_connected and s3_status["bucket_accessible"] else (aws_error or "Unable to access S3 bucket or invalid AWS credentials")
+        "error": (
+            processing_status.get("error", None)
+            if aws_connected and s3_status["bucket_accessible"]
+            else (aws_error or "Unable to access S3 bucket or invalid AWS credentials")
+        ),
     }
 
     # If processing reported an error (e.g., background job failed), prefer that and return 404
@@ -396,7 +441,11 @@ def status():
         return JSONResponse(status_code=404, content=resp)
 
     # If AWS not connected or bucket missing/inaccessible, return 404 with error details
-    if not aws_connected or not s3_status["bucket_exists"] or not s3_status["bucket_accessible"]:
+    if (
+        not aws_connected
+        or not s3_status["bucket_exists"]
+        or not s3_status["bucket_accessible"]
+    ):
         # mark overall state as failed when AWS unreachable or bucket bad
         processing_status["current_state"] = "failed"
         processing_status["error"] = resp["error"]
@@ -404,9 +453,12 @@ def status():
 
     return resp
 
+
 @app.get("/health")
 def health():
     return {"status": "healthy"}
+
+
 @app.get("/api/cleaning/logs")
 def get_cleaning_logs(limit: int = 50):
     """
@@ -415,17 +467,5 @@ def get_cleaning_logs(limit: int = 50):
     return {
         "service": "llm-cleaning-service",
         "count": limit,
-        "jobs": fetch_cleaning_jobs(limit)
+        "jobs": fetch_cleaning_jobs(limit),
     }
-
-from fastapi.responses import JSONResponse
-
-@app.get("/api/cleaning/logs")
-def get_cleaning_logs(limit: int = 50):
-    return JSONResponse(
-        content={
-            "service": "llm-cleaning-service",
-            "count": limit,
-            "jobs": fetch_cleaning_jobs(limit),
-        }
-    )
