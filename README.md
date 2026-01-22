@@ -1,198 +1,214 @@
-# LLM Cleaning Service
+# LLM Cleaning Service 🧹📄
 
-PII redaction and document cleaning service. Processes documents from S3, redacts PII, and generates cleaned CSV output.
+A production-ready **PII redaction and document cleaning service** that processes PDF documents from Amazon S3, redacts sensitive information, generates cleaned CSV output, and **persists job execution status in PostgreSQL (AWS RDS)**.
 
-## Description
+---
 
-This service processes PDF documents from S3 buckets, redacts PII (names, PAN numbers, emails, addresses, etc.), and generates cleaned CSV output files stored back to S3.
+## 🔍 What This Service Does
 
-## Run
+- Reads PDF documents from an S3 `raw/` folder
+- Redacts PII (PAN, names, emails, phone numbers, addresses, etc.)
+- Detects duplicate files using SHA256 hashing
+- Writes cleaned text into a master CSV file
+- Moves files into appropriate S3 folders:
+  - `processed/`
+  - `duplicates/`
+  - `failed/`
+- **Tracks every cleaning run in PostgreSQL**, including:
+  - Job status (RUNNING / SUCCESS / FAILED)
+  - File counts (raw, processed, duplicate, failed)
+  - Start & finish timestamps
+  - Error messages (if any)
 
-```bash
+---
+
+## 🏗 Architecture Overview
+
+
+---
+
+## ⚙️ Tech Stack
+
+- Python 3.14
+- FastAPI
+- AWS S3
+- PostgreSQL (AWS RDS)
+- psycopg2
+- boto3
+- python-dotenv
+- Background processing using threads
+
+---
+
+## 📁 Folder Structure
+
+
+---
+
+## 🔐 Environment Configuration (.env)
+
+Create a `.env` file in the project root:
+
+```env
+# ======================
+# AWS CONFIG
+# ======================
+AWS_ACCESS_KEY_ID=your_key
+AWS_SECRET_ACCESS_KEY=your_secret
+AWS_DEFAULT_REGION=ap-south-1
+
+# ======================
+# DEFAULT S3 CONFIG
+# ======================
+DEFAULT_RAW_BUCKET=llm-project-dev
+DEFAULT_RAW_PREFIX=raw/
+
+DEFAULT_OUTPUT_BUCKET=llm-project-dev
+DEFAULT_CSV_PREFIX=csv/
+
+DEFAULT_PROCESSED_PREFIX=processed/
+DEFAULT_DUPLICATES_PREFIX=duplicates/
+DEFAULT_FAILED_PREFIX=failed/
+
+DEFAULT_MASTER_CSV=taxData_reports.csv
+
+# ======================
+# DATABASE CONFIG
+# ======================
+DATABASE_URL=postgresql://username:password@host:5432/postgres
+
+
+🗄 Database Table Used
+
+Table name: cleaning_service_status
+
+Tracks each cleaning job:
+
+job_id (UUID)
+
+status (RUNNING / SUCCESS / FAILED)
+
+raw_count
+
+raw_remaining
+
+processed_count
+
+duplicate_count
+
+failed_count
+
+started_at
+
+finished_at
+
+error_message
+
+📦 Install Dependencies
 pip install -r requirements.txt
-python app_service.py
-```
 
-Service runs on `http://localhost:5000`
 
-## AWS Configuration
+Or manually:
 
-The service uses AWS credentials from:
+pip install fastapi uvicorn boto3 psycopg2-binary python-dotenv
 
-- Environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
-- AWS credentials file (`~/.aws/credentials`)
-- IAM role (if running on EC2)
+✅ Test Database Connection (Recommended)
 
-Ensure your AWS credentials have permissions to:
+Before running the service:
 
-- Read from the input S3 bucket/prefix
-- Write to the output S3 bucket/prefix
-- List objects in the input bucket
+python test_db.py
 
-## API Endpoints
 
-**Note:** All endpoints are available under both `/api/cleaning/*` (service-specific prefix) and legacy paths for backward compatibility.
+Expected output:
 
-### Health Check
+Connecting to DB...
+DB URL: postgresql://...
+Connected successfully!
 
-```bash
-curl http://localhost:5000/health
-# or
-curl http://localhost:5000/api/cleaning/health
-```
+▶️ Run the Service
+python -m uvicorn app_fastapi:app --host 0.0.0.0 --port 5000
 
-Expected response:
 
-```json
-{ "status": "healthy", "service": "llm-cleaning-service" }
-```
+Service will start at:
 
-### Get Service Info
+http://localhost:5000
 
-```bash
-curl http://localhost:5000/api/info
-# or
-curl http://localhost:5000/api/cleaning/info
-```
+🌐 API Endpoints
+Health Check
+GET /health
+GET /api/cleaning/health
 
-Expected response:
 
-```json
-{
-  "service": "LLM Cleaning Service",
-  "status": "running",
-  "description": "PII redaction and document cleaning service"
-}
-```
+Response:
 
-### Process PDFs from S3
+{ "status": "healthy" }
 
-Triggers processing of PDF files from an S3 bucket. Processing runs asynchronously in the background.
+Trigger Cleaning Process (Async)
+POST /api/cleaning/process
 
-```bash
-curl -X POST http://localhost:5000/api/process \
-  -H "Content-Type: application/json" \
-  -d '{
-    "input_bucket": "llm-project-dev",
-    "input_prefix": "raw/",
-    "output_bucket": "llm-project-dev",
-    "output_prefix": "csv/",
-    "master_csv": "taxData_reports.csv"
-  }'
-# or
+
+Minimal request:
+
 curl -X POST http://localhost:5000/api/cleaning/process \
   -H "Content-Type: application/json" \
-  -d '{
-    "input_bucket": "llm-project-dev",
-    "input_prefix": "raw/",
-    "output_bucket": "llm-project-dev",
-    "output_prefix": "csv/",
-    "master_csv": "taxData_reports.csv"
-  }'
-```
-
-**Request Body Parameters** (all optional, defaults shown):
-
-- `input_bucket` (string): S3 bucket name for input PDFs (default: `"llm-project-dev"`)
-- `input_prefix` (string): S3 prefix/folder for input PDFs (default: `"raw/"`)
-- `output_bucket` (string): S3 bucket name for output CSV (default: `"llm-project-dev"`)
-- `output_prefix` (string): S3 prefix/folder for output CSV (default: `"csv/"`)
-- `master_csv` (string): Name of the output CSV file (default: `"taxData_reports.csv"`)
-- `processed_prefix` (string): Prefix for processed files (default: `"processed/"`)
-- `duplicates_prefix` (string): Prefix for duplicate files (default: `"duplicates/"`)
-- `failed_prefix` (string): Prefix for failed files (default: `"failed/"`)
-
-**Response (202 Accepted)**:
-
-```json
-{
-  "status": "started",
-  "message": "Processing started in background",
-  "input_bucket": "llm-project-dev",
-  "input_prefix": "raw/",
-  "output_bucket": "llm-project-dev",
-  "output_prefix": "csv/"
-}
-```
-
-**Error Response (409 Conflict)** - If processing is already in progress:
-
-```json
-{
-  "error": "Processing is already in progress"
-}
-```
-
-**Minimal Request** (uses all defaults):
-
-```bash
-curl -X POST http://localhost:5000/api/process \
-  -H "Content-Type: application/json" \
   -d '{}'
-```
 
-### Get Processing Status
 
-Check the status of the current or last processing job.
+Response:
 
-```bash
-curl http://localhost:5000/api/status
-# or
-curl http://localhost:5000/api/cleaning/status
-```
+{ "status": "started" }
 
-**Response**:
 
-```json
+➡️ Processing runs in the background
+
+Check In-Memory Service Status
+GET /api/cleaning/status
+
+
+Response:
+
 {
   "is_processing": false,
-  "last_run": "2024-01-01T12:00:00Z",
+  "job_id": "uuid",
+  "last_run": "2026-01-08T06:58:00Z",
   "stats": {
-    "processed": 10,
+    "processed": 4,
     "duplicates": 2,
     "failed": 1,
-    "total": 13
+    "total": 7
   }
 }
-```
 
-**Response when processing is in progress**:
+🧪 How to Test End-to-End
 
-```json
-{
-  "is_processing": true,
-  "last_run": null,
-  "stats": null
-}
-```
+Upload PDF files into:
 
-## Features
+s3://llm-project-dev/raw/
 
-- Process PDF documents from S3
-- Redact PII: names, PAN, emails, bank accounts, addresses, phone numbers
-- Generate cleaned CSV output
-- S3 integration for input/output
-- Duplicate detection using file hashes
-- Automatic file organization (processed/duplicates/failed)
-- Asynchronous processing
 
-## Output CSV Format
+Start the service
 
-The generated CSV contains the following columns:
+Call:
 
-- `notice_type`: Type of notice (e.g., "Notice")
-- `assessment_year`: Assessment year extracted from document
-- `section`: Section reference extracted from document
-- `remaining`: Cleaned text content (PII redacted)
-- `original_filename`: Original PDF filename
-- `file_hash`: SHA256 hash of the file (for duplicate detection)
-- `processed_at`: ISO timestamp of processing
+POST /api/cleaning/process
 
-## Endpoint Summary
 
-All endpoints are available under both `/api/cleaning/*` (service-specific prefix) and legacy paths.
+Verify:
 
-- `GET /health` or `GET /api/cleaning/health` - Health check
-- `GET /api/info` or `GET /api/cleaning/info` - Get service information
-- `POST /api/process` or `POST /api/cleaning/process` - Process PDFs from S3
-- `GET /api/status` or `GET /api/cleaning/status` - Get processing status
+Files moved to correct S3 folders
+
+CSV updated in csv/
+
+PostgreSQL table updated:
+
+SELECT * FROM cleaning_service_status
+ORDER BY started_at DESC;
+
+🎯 Current Status
+
+✅ S3 integration
+✅ PII redaction
+✅ Duplicate detection
+✅ CSV generation
+✅ PostgreSQL job tracking
+✅ Production-ready pipeline
